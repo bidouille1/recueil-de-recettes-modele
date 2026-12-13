@@ -1,0 +1,12 @@
+allowBuilds:
+  msw: true
+  sharp: true
+  esbuild: true
+  "@tailwindcss/oxide": true
+  "@swc/core": true
+  "@parcel/watcher": true
+  unrs-resolver: true
+  puppeteer: true
+
+overrides:
+  postcss: ^8.5.23
