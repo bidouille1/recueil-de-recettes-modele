@@ -8,6 +8,12 @@ import { index, integer, jsonb, pgTableCreator, text, timestamp } from "drizzle-
  */
 export const createTable = pgTableCreator((name) => `recueil-de-recettes_${name}`);
 
+/** Réglages de l'appli, une ligne par clé (ex : empreinte du mot de passe). */
+export const reglages = createTable("reglage", {
+  cle: text("cle").primaryKey(),
+  valeur: text("valeur").notNull(),
+});
+
 // ─── Recettes ───────────────────────────────────────────────────────────
 export type Ingredient = {
   nom: string;

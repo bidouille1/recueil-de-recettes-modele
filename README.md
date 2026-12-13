@@ -12,13 +12,14 @@ Chaque installation est **indépendante** : tes recettes, tes photos, tes compte
 | [Vercel](https://vercel.com) | faire tourner l'appli | gratuit (offre Hobby) |
 | [Neon](https://neon.com) | garder les recettes | gratuit, sans carte bancaire, 1 Go |
 | [Cloudflare R2](https://dash.cloudflare.com) | garder les photos | gratuit jusqu'à 10 Go, mais il faut souscrire à R2 (étape de paiement) |
+| [Resend](https://resend.com) | l'email « mot de passe oublié » | offre gratuite |
 | [Groq](https://console.groq.com) | l'IA qui lit les recettes | offre gratuite, avec des limites par minute et par jour |
 
 Compte environ une heure. **Garde tes clés pour toi** : ne les envoie ni par message, ni par mail, et ne les mets jamais dans GitHub.
 
 ## Installation
 
-Prépare une note privée (ou ton gestionnaire de mots de passe) pour les 9 valeurs ci-dessous.
+Prépare une note privée (ou ton gestionnaire de mots de passe) pour les 10 valeurs ci-dessous.
 
 ### 1. Copier le code sur ton GitHub
 Sur la page GitHub de ce modèle, clique sur **Use this template**, puis **Create a new repository**. Choisis **Private**.
@@ -42,19 +43,28 @@ Si tu as choisi la juridiction **EU** pour le bucket, prends l'adresse qui conti
 ### 4. Créer la clé de l'IA (Groq)
 Dans **API Keys**, crée une clé → `GROQ_API_KEY`
 
-### 5. Choisir tes accès
-- `ADMIN_USERNAME` : l'identifiant de ton choix
-- `ADMIN_PASSWORD` : un mot de passe d'au moins 12 caractères, que tu n'utilises nulle part ailleurs
+### 5. Préparer l'email « mot de passe oublié » (Resend)
+1. Crée ton compte Resend **avec l'adresse email où tu veux recevoir le lien**. Sans nom de domaine, Resend n'envoie qu'à cette adresse.
+2. Dans **API Keys**, crée une clé avec la permission **Sending access** → `RESEND_API_KEY`
+3. L'adresse du compte → `OWNER_EMAIL`
+
+### 6. Choisir ton identifiant
+- `ADMIN_USERNAME` : l'identifiant de ton choix. Évite ton prénom ou ton pseudo public.
 - `AUTH_SECRET` : une longue suite au hasard, 32 caractères minimum (un gestionnaire de mots de passe sait la générer). Tu n'auras jamais à la taper.
 
-### 6. Mettre en ligne (Vercel)
+Le mot de passe se choisit à la première connexion.
+
+### 7. Mettre en ligne (Vercel)
 1. **Add New > Project**, puis importe le dépôt créé à l'étape 1.
-2. Dans **Environment Variables**, ajoute les 9 valeurs.
+2. Dans **Environment Variables**, ajoute les 10 valeurs.
 3. Clique sur **Deploy**.
 
 Si le déploiement échoue avec « Invalid environment variables », le message indique la valeur manquante ou trop courte. Corrige-la, puis relance avec **Redeploy**.
 
-### 7. L'installer sur ton téléphone (Android)
+### 8. Choisir ton mot de passe
+**Fais-le tout de suite après la mise en ligne.** Ouvre l'adresse de ton appli, entre ton identifiant et choisis un mot de passe d'au moins 12 caractères. Tant que ce n'est pas fait, une personne qui connaît ton identifiant pourrait le choisir à ta place.
+
+### 9. L'installer sur ton téléphone (Android)
 Ouvre l'adresse de ton appli dans Chrome, connecte-toi, puis menu **⋮ > Ajouter à l'écran d'accueil**. L'appli apparaît ensuite dans le menu **Partager** d'Instagram et des autres applis.
 
 Sur iPhone, l'appli s'utilise dans le navigateur : copie le lien de la recette dans **Nouvelle recette**.
@@ -64,7 +74,7 @@ Sur iPhone, l'appli s'utilise dans le navigateur : copie le lien de la recette d
 - **Une page écrite à la main** est enregistrée avec sa photo, mais à compléter toi-même.
 - **Beaucoup de publications ne contiennent pas la recette** (« recette en commentaire », vidéo seule). La fiche reste alors vide.
 - **Le contenu des recettes et les photos importées sont envoyés à Groq** pour être lus.
-- **Changer de mot de passe** : modifie `ADMIN_PASSWORD` dans Vercel, puis **Redeploy**. Change aussi `AUTH_SECRET` pour déconnecter tous les appareils.
+- **Mot de passe oublié, ou à changer** : clique sur « Mot de passe oublié ? » sur la page de connexion. Le lien reçu par email est valable 30 minutes. Tous tes appareils sont ensuite déconnectés.
 - **Pas de sauvegarde automatique** : si une recette est supprimée, elle est perdue.
 
 ## Lancer l'appli sur un ordinateur (facultatif)

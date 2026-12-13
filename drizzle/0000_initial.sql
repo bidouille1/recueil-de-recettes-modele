@@ -17,4 +17,9 @@ CREATE TABLE "recueil-de-recettes_recette" (
 	"date_creation" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "recueil-de-recettes_reglage" (
+	"cle" text PRIMARY KEY NOT NULL,
+	"valeur" text NOT NULL
+);
+--> statement-breakpoint
 CREATE INDEX "recette_user_id_idx" ON "recueil-de-recettes_recette" USING btree ("user_id");
