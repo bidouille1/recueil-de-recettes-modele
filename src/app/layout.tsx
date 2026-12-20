@@ -3,6 +3,7 @@ import "~/styles/globals.css";
 import { type Metadata, type Viewport } from "next";
 import { Geist } from "next/font/google";
 
+import { ServiceWorker } from "~/components/service-worker";
 import { TRPCReactProvider } from "~/trpc/react";
 
 export const metadata: Metadata = {
@@ -33,6 +34,7 @@ export default function RootLayout({
       <body>
         <TRPCReactProvider>
           {children}
+          <ServiceWorker />
         </TRPCReactProvider>
       </body>
     </html>

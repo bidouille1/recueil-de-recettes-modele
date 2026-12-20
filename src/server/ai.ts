@@ -149,10 +149,91 @@ function lireReponse(completion: OpenAI.Chat.ChatCompletion): RecetteStructuree 
   };
 }
 
+export type RecettePourClassement = { id: string; titre: string; ingredients: string[] };
+
+function promptDossiers(dossiers: string[]): string {
+  return `Tu ranges des recettes de cuisine, chacune dans UN seul dossier parmi : ${dossiers.map((d) => `« ${d} »`).join(", ")}.
+Repères : « Entrée » = ce qu'on sert avant le plat (salade, velouté, terrine, tartare, petite tarte salée). « Plat » = le plat principal d’un repas, y compris les plats et accompagnements de légumes. « Dessert » = tout ce qui est sucré (gâteau, tarte sucrée, crème, glace, biscuit). « Apéritif » = bouchées, dips, toasts, cakes salés, ce qu'on grignote avant le repas. « Pain et viennoiserie » = pains, brioches, croissants, galettes et wraps de céréales. Pour un autre dossier, fie-toi à son nom. Un sous-dossier s’écrit « Parent/Enfant » (ex : « Plat/Soupe ») : choisis-le quand il correspond précisément, sinon le dossier parent.
+Réponds UNIQUEMENT avec un objet JSON valide : {"resultats":[{"id":string,"dossier":string|null}]}, une entrée par recette reçue, avec son id exact.
+RÈGLES : choisis uniquement un dossier de la liste, écrit exactement comme dans la liste. Si tu hésites entre deux dossiers, ou si le titre et les ingrédients ne suffisent pas, mets null : ne devine pas.`;
+}
+
+/**
+ * Choisit un dossier pour chaque recette, d'après son titre et ses ingrédients.
+ * Renvoie seulement les recettes pour lesquelles la réponse est sûre et fait
+ * partie de la liste : les autres restent sans dossier.
+ */
+export async function classerDossiers(
+  recettes: RecettePourClassement[],
+  dossiers: string[],
+): Promise<Map<string, string>> {
+  const resultat = new Map<string, string>();
+  if (recettes.length === 0 || dossiers.length === 0) return resultat;
+  const completion = await callGroqWithFallback([
+    { role: "system", content: promptDossiers(dossiers) },
+    {
+      role: "user",
+      content: JSON.stringify(recettes.map((r) => ({ id: r.id, titre: r.titre, ingredients: r.ingredients.slice(0, 15) }))),
+    },
+  ]);
+  const brut = completion.choices[0]?.message.content;
+  if (!brut) return resultat;
+  const lu = JSON.parse(brut) as { resultats?: { id?: unknown; dossier?: unknown }[] };
+  const permis = new Map(dossiers.map((d) => [d.toLowerCase(), d]));
+  const ids = new Set(recettes.map((r) => r.id));
+  for (const r of lu.resultats ?? []) {
+    if (typeof r.id !== "string" || typeof r.dossier !== "string" || !ids.has(r.id)) continue;
+    const nom = permis.get(r.dossier.trim().toLowerCase());
+    if (nom) resultat.set(r.id, nom);
+  }
+  return resultat;
+}
+
 export function detectSourceType(url: string | null): SourceType {
   if (!url) return "site_web";
   if (url.includes("instagram.com")) return "instagram";
   if (url.includes("facebook.com") || url.includes("fb.watch")) return "facebook";
   if (url.includes("tiktok.com")) return "tiktok";
   return "site_web";
+}
+
+const PROMPT_ALIMENTS = `Tu relies des ingrédients de recette à une table officielle d'aliments. Tu ne donnes JAMAIS de calories. Réponds en JSON : {"r":[{"i":numéro de l'ingrédient,"a":numéro du candidat ou null,"p":poids ou null,"n":true ou false}]}, une entrée par ingrédient.
+- "a" : le candidat qui est le MÊME aliment, sinon un équivalent nutritionnel très proche. De préférence cru, nature, « aliment moyen ». Si aucun ne convient vraiment, null : n'en force jamais un (un beurre de cajou n'est pas du beurre, une crème liquide n'est pas une crème dessert).
+- "p" : poids comestible moyen en grammes d'UNE unité indiquée (pièce, gousse, pincée, bouquet, sachet...). Pour l'unité "ml", poids d'UN millilitre de cet ingrédient (eau 1, huile 0.92, farine 0.55, sucre 0.85, herbes hachées 0.2). Donne TOUJOURS un poids quand il y a une unité autre que "g" : 1 oignon 110, 1 gousse ou 1 cube d'ail surgelé 5, 1 oeuf 50. null seulement si l'unité est "g" ou s'il n'y a pas de quantité.
+- "n" : true si l'ingrédient est négligeable en calories dans une recette (sel, poivre, épices et mélanges d'épices, herbes, eau, bouillon, levure, vinaigre). false pour tout le reste, surtout huile, beurre, sucre, viande, féculents.`;
+
+export type LienAliment = { aliment: number | null; poids: number | null; negligeable: boolean };
+
+/** Relie chaque ingrédient (par sa position) à un aliment de la table nutritionnelle. */
+export async function relierAliments(
+  ingredients: { nom: string; unite: string | null; candidats: string[] }[],
+): Promise<Map<number, LienAliment>> {
+  const liste = ingredients
+    .map((ing, i) =>
+      [
+        `${i}. ${ing.nom} | unité : ${ing.unite ?? "aucune quantité"}`,
+        ...(ing.candidats.length ? ing.candidats.map((c, j) => `  ${j}) ${c.slice(0, 80)}`) : ["  (aucun candidat)"]),
+      ].join("\n"),
+    )
+    .join("\n");
+  const res = await callGroqWithFallback(
+    [
+      { role: "system", content: PROMPT_ALIMENTS },
+      { role: "user", content: liste },
+    ],
+    [...GROQ_MODELS].reverse(),
+  );
+  const brut = JSON.parse(res.choices[0]?.message.content ?? "{}") as {
+    r?: { i?: unknown; a?: unknown; p?: unknown; n?: unknown }[];
+  };
+  const liens = new Map<number, LienAliment>();
+  for (const l of Array.isArray(brut.r) ? brut.r : []) {
+    if (typeof l.i !== "number") continue;
+    liens.set(l.i, {
+      aliment: typeof l.a === "number" ? l.a : null,
+      poids: typeof l.p === "number" && l.p > 0 ? l.p : null,
+      negligeable: l.n === true,
+    });
+  }
+  return liens;
 }

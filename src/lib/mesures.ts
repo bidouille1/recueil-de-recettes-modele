@@ -110,6 +110,31 @@ function propre(s: string | null | undefined): string {
   return t === "undefined" || t === "null" ? "" : t;
 }
 
+/** Sépare nombre et unité quand l'IA les a rangés dans le même champ ("150g", "3 cuillères à soupe"). */
+function separer(ing: { quantiteMetrique?: string | null; uniteMetrique?: string | null }) {
+  const quantite = propre(ing.quantiteMetrique);
+  const unite = propre(ing.uniteMetrique);
+  const colle = /^([\d\s.,/½¼¾⅓⅔⅛-]*[\d½¼¾⅓⅔⅛])\s*(\D.*)$/.exec(quantite || unite);
+  if (colle && trouverMesure(colle[2]!) && (!quantite || !unite || trouverMesure(unite))) {
+    return { quantite: colle[1]!.trim(), unite: colle[2]!.trim() };
+  }
+  return { quantite, unite };
+}
+
+export type QuantiteChiffree = { valeur: number; genre: "g" | "ml" | "unite"; unite: string };
+
+/** Quantité en grammes, en millilitres ou en nombre d'unités (pièces, gousses...). Null si elle n'est pas chiffrée. */
+export function chiffrerQuantite(ing: Parameters<typeof separer>[0]): QuantiteChiffree | null {
+  const { quantite, unite } = separer(ing);
+  const bornes = quantite ? lireQuantite(quantite) : null;
+  if (!bornes) return null;
+  const moyenne = bornes.reduce((s, n) => s + n, 0) / bornes.length;
+  const mesure = trouverMesure(unite);
+  if (mesure?.genre === "masse") return { valeur: moyenne * mesure.facteur, genre: "g", unite };
+  if (mesure?.genre === "volume") return { valeur: moyenne * mesure.facteur, genre: "ml", unite };
+  return { valeur: moyenne, genre: "unite", unite };
+}
+
 /**
  * Quantité à afficher dans les deux systèmes. Seules les vraies mesures sont
  * converties : "2 gousses" ou "1 pincée" restent telles quelles (imperial = null).
@@ -118,15 +143,7 @@ export function afficherQuantite(ing: {
   quantiteMetrique?: string | null;
   uniteMetrique?: string | null;
 }): QuantiteAffichee {
-  let quantite = propre(ing.quantiteMetrique);
-  let unite = propre(ing.uniteMetrique);
-
-  // L'IA range parfois nombre et unité dans le même champ ("150g", "3 cuillères à soupe").
-  const colle = /^([\d\s.,/½¼¾⅓⅔⅛-]*[\d½¼¾⅓⅔⅛])\s*(\D.*)$/.exec(quantite || unite);
-  if (colle && trouverMesure(colle[2]!) && (!quantite || !unite || trouverMesure(unite))) {
-    quantite = colle[1]!.trim();
-    unite = colle[2]!.trim();
-  }
+  const { quantite, unite } = separer(ing);
 
   const original = [quantite.replace(/(\d),0+(?!\d)/g, "$1"), unite].filter(Boolean).join(" ");
   const mesure = trouverMesure(unite);

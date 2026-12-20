@@ -1,8 +1,17 @@
 import { eq } from "drizzle-orm";
+import { etiquettes } from "~/lib/classement";
 import { cleLien } from "~/lib/doublons";
+import { DOSSIERS_DE_BASE } from "~/lib/dossiers";
 import { db } from "~/server/db";
-import { recettes } from "~/server/db/schema";
-import { detectSourceType, structurerRecette, verifierRecette, type RecetteStructuree } from "~/server/ai";
+import { lireDossiersPerso } from "~/server/dossiers";
+import { recettes, type GroupeIngredients } from "~/server/db/schema";
+import {
+  classerDossiers,
+  detectSourceType,
+  structurerRecette,
+  verifierRecette,
+  type RecetteStructuree,
+} from "~/server/ai";
 import { lirePhoto } from "~/server/ocr";
 import { transcrireAudio } from "~/server/transcribe";
 import { uploadObject } from "~/server/storage";
@@ -55,6 +64,23 @@ async function relireFiche(texte: string, fiche: RecetteStructuree, debut: numbe
   return { fiche: relue ?? fiche, relue: relue !== null };
 }
 
+/**
+ * Dossier de la recette (Entrée, Plat, Dessert...). Jamais bloquant : sans
+ * réponse sûre, ou s'il ne reste pas assez de temps, la fiche n'a pas de dossier.
+ */
+export async function choisirDossier(
+  titre: string,
+  groupes: GroupeIngredients[],
+  debut: number,
+): Promise<string | null> {
+  const reste = debut + BUDGET_MS - Date.now();
+  if (reste < 4_000) return null;
+  const dossiers = [...DOSSIERS_DE_BASE, ...(await sansEchec(lireDossiersPerso(), 3_000) ?? [])];
+  const ingredients = groupes.flatMap((g) => g.ingredients.map((i) => i.nom));
+  const res = await sansEchec(classerDossiers([{ id: "nouvelle", titre, ingredients }], dossiers), Math.min(8_000, reste));
+  return res?.get("nouvelle") ?? null;
+}
+
 /** Relit la source (photo ou lien) d'une recette. Renvoie null si elle ne contient pas de recette exploitable. */
 export async function relireSource(recette: {
   photoSourceUrl: string | null;
@@ -98,7 +124,7 @@ async function enregistrer(
           titre: valeurs.ingredients?.length || valeurs.etapes?.length ? valeurs.titre : ficheVide.titre,
           photoSourceUrl: ficheVide.photoSourceUrl ?? valeurs.photoSourceUrl,
           tags: [...new Set([...ficheVide.tags.filter((t) => t !== "à compléter"), ...(valeurs.tags ?? [])])],
-          dossier: ficheVide.dossier,
+          dossier: ficheVide.dossier ?? valeurs.dossier ?? null,
           photoIllustrationUrl: ficheVide.photoIllustrationUrl ?? valeurs.photoIllustrationUrl,
         })
         .where(eq(recettes.id, ficheVide.id))
@@ -202,6 +228,10 @@ export async function importerRecette(opts: {
     nombrePersonnes: null,
     modeCuisson: null,
   };
+  // Le dossier est choisi PENDANT la relecture, pas après : quand la lecture d'une photo a pris
+  // presque tout le temps, il ne restait plus rien pour lui et la fiche arrivait sans dossier.
+  const titrePremier = premiere.titre?.trim() ? premiere.titre : opts.titre ?? "Recette sans titre";
+  const dossierPendant = premiere.groupes.length > 0 ? choisirDossier(titrePremier, premiere.groupes, debut) : null;
   // Même une fiche vide est relue : la première lecture écarte parfois à tort une vraie recette.
   const { fiche: structuree, relue } = await relireFiche(texteBrut, premiere, debut);
   // Le contenu reçu était assez long pour tenter l'IA, mais elle a quand même
@@ -209,6 +239,12 @@ export async function importerRecette(opts: {
   // Instagram : la légende ne contient pas la recette, juste une description).
   const aRefuse = structuree.groupes.length === 0 && structuree.etapes.length === 0;
   const titre = structuree.titre?.trim() ? structuree.titre : opts.titre ?? "Recette sans titre";
+  // Classement d'après les ingrédients : viande, poisson, régime, origine, puis dossier.
+  const tagsClasses = aRefuse ? [] : etiquettes({ titre, groupes: structuree.groupes });
+  // Fiche remplie seulement à la relecture : le dossier se choisit maintenant, s'il reste du temps.
+  const dossier = aRefuse
+    ? null
+    : ((dossierPendant ? await dossierPendant : null) ?? (await choisirDossier(titre, structuree.groupes, debut)));
 
   const recette = await enregistrer(
     {
@@ -219,8 +255,10 @@ export async function importerRecette(opts: {
       nombrePersonnes: structuree.nombrePersonnes,
       modeCuisson: structuree.modeCuisson,
       lienOrigine: opts.url ?? null,
-      tags: aRefuse ? ["à compléter", "à tester"] : relue ? ["à tester"] : ["à vérifier", "à tester"],
-      dossier: null,
+      tags: aRefuse
+        ? ["à compléter", "à tester"]
+        : [...(relue ? ["à tester"] : ["à vérifier", "à tester"]), ...tagsClasses],
+      dossier,
       photoSourceUrl: photoSourceKey,
       photoIllustrationUrl: photoIllustrationKey,
       sourceType,

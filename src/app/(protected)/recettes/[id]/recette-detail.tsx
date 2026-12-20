@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,9 +19,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/components/ui/dialog";
+import { PastilleSante } from "./pastille-sante";
+import { avecTagDeNote } from "~/lib/nutrition";
 import { PhotoUpload } from "~/components/photo-upload";
 import { LinkButton } from "~/components/ui/link-button";
 import { StarRating } from "~/components/star-rating";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { SANS_DOSSIER } from "~/lib/dossiers";
+import { suggererTags, tagExistantOuSaisi } from "~/lib/tags";
 import { afficherQuantite, annoterMesures, quantiteEnLigne } from "~/lib/mesures";
 
 type Recette = RouterOutputs["recettes"]["get"];
@@ -41,8 +46,18 @@ function isHttpUrl(value: string) {
 export function RecetteDetail({ recette, dejaPresente }: { recette: Recette; dejaPresente: boolean }) {
   const router = useRouter();
   const utils = api.useUtils();
+  const { data: dossiersConnus } = api.recettes.dossiers.useQuery();
   const [tags, setTags] = useState<string[]>(recette.tags);
   const [nouveauTag, setNouveauTag] = useState("");
+  // Le tag de note est posé par le serveur : on le reporte ici pour ne pas l'effacer en enregistrant.
+  const lettre = recette.nutrition?.lettre ?? null;
+  useEffect(() => {
+    setTags((prev) => {
+      const suite = avecTagDeNote(prev, lettre);
+      return suite.join() === prev.join() ? prev : suite;
+    });
+  }, [lettre]);
+  const { data: tagsConnus } = api.recettes.tagsExistants.useQuery();
   const [dossier, setDossier] = useState(recette.dossier ?? "");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [relireOpen, setRelireOpen] = useState(false);
@@ -124,8 +139,16 @@ export function RecetteDetail({ recette, dejaPresente }: { recette: Recette; dej
   }
 
   function ajouterTag() {
-    const t = nouveauTag.trim();
-    if (!t || tags.includes(t)) return;
+    ajouterTagNomme(nouveauTag);
+  }
+
+  function ajouterTagNomme(saisie: string) {
+    // On reprend l'orthographe d'un tag existant plutôt que d'en créer un presque identique.
+    const t = tagExistantOuSaisi(saisie, [...(tagsConnus ?? []), ...tags]);
+    if (!t || tags.includes(t)) {
+      setNouveauTag("");
+      return;
+    }
     setTags((prev) => [...prev, t]);
     setNouveauTag("");
   }
@@ -290,7 +313,10 @@ export function RecetteDetail({ recette, dejaPresente }: { recette: Recette; dej
       {!editMode ? (
         <>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h1 className="text-2xl font-semibold">{recette.titre}</h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="min-w-0 break-words text-2xl font-semibold">{recette.titre}</h1>
+              <PastilleSante recette={recette} />
+            </div>
             <Button variant="outline" className="cursor-pointer" onClick={entrerEnEdition}>
               Modifier
             </Button>
@@ -490,13 +516,23 @@ export function RecetteDetail({ recette, dejaPresente }: { recette: Recette; dej
                   ajouterTag();
                 }
               }}
-              placeholder="Nouveau tag"
+              placeholder="Chercher ou créer un tag"
               className="w-48"
             />
             <Button variant="outline" className="cursor-pointer" onClick={ajouterTag}>
               Ajouter
             </Button>
           </div>
+          {suggererTags(nouveauTag, tagsConnus ?? [], tags).length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-muted-foreground text-xs">Existants :</span>
+              {suggererTags(nouveauTag, tagsConnus ?? [], tags).map((t) => (
+                <Badge key={t} variant="secondary" className="cursor-pointer" onClick={() => ajouterTagNomme(t)}>
+                  + {t}
+                </Badge>
+              ))}
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap gap-1">
             {tags.map((t) => (
               <Badge key={t} variant="outline" className="cursor-pointer" onClick={() => retirerTag(t)}>
@@ -508,7 +544,19 @@ export function RecetteDetail({ recette, dejaPresente }: { recette: Recette; dej
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <div className="grid gap-1">
             <label className="text-muted-foreground text-xs">Dossier</label>
-            <Input value={dossier} onChange={(e) => setDossier(e.target.value)} className="w-48" />
+            <Select value={dossier || SANS_DOSSIER} onValueChange={(v) => setDossier(!v || v === SANS_DOSSIER ? "" : v)}>
+              <SelectTrigger className="w-56 cursor-pointer">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={SANS_DOSSIER}>Sans dossier</SelectItem>
+                {(dossiersConnus ?? []).map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button onClick={saveClassement} disabled={update.isPending} className="cursor-pointer">
             Enregistrer

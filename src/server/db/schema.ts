@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, integer, jsonb, pgTableCreator, text, timestamp } from "drizzle-orm/pg-core";
+import type { NoteSante } from "~/lib/nutrition";
 
 /**
  * Multi-project schema prefix — every table name is automatically prefixed
@@ -70,6 +71,8 @@ export const recettes = createTable(
     etapes: jsonb("etapes").$type<Etape[]>().notNull().default([]),
     nombrePersonnes: integer("nombre_personnes"),
     modeCuisson: text("mode_cuisson"),
+    /** Note santé de A à E, calculée à l'ouverture de la fiche. */
+    nutrition: jsonb("nutrition").$type<NoteSante>(),
     lienOrigine: text("lien_origine"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     dossier: text("dossier"),

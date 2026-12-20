@@ -1,0 +1,1 @@
+ALTER TABLE "recueil-de-recettes_recette" ADD COLUMN "nutrition" jsonb;
